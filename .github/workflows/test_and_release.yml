@@ -46,7 +46,7 @@ jobs:
           uv-version: 0.8.0
       - name: Install dependencies and run pytest
         run: |
-          uv sync --extra overcooked --extra gym --extra pettingzoo --extra torch
+          uv sync
           uv run pytest
 
   build:
