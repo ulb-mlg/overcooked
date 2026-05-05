@@ -14,7 +14,7 @@ keywords = ["AI", "Overcooked", "Reinforcement Learning"]
 urls = { original_homepage = "https://github.com/HumanCompatibleAI/overcooked_ai", repo = "https://github.com/yamoling/overcooked" }
 dependencies = [
   "gymnasium>=1.0.0",
-  "multi-agent-rlenv>=3.5.5",
+  "multi-agent-rlenv>=4.3.0",
   "numpy>=2.0.0",
   "opencv-python>=4.11.0.86",
   "pygame>=2.6.1",
