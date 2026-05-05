@@ -22,7 +22,7 @@ from overcooked.visualization.state_visualizer import StateVisualizer
 MAX_HORIZON = int(1e10)
 
 
-class OvercookedEnv(object):
+class OvercookedEnv:
     """
     An environment wrapper for the OvercookedGridworld Markov Decision Process.
 
@@ -128,36 +128,19 @@ class OvercookedEnv(object):
             num_mdp=1,
         )
 
-    @property
-    def env_params(self):
-        """
-        Env params should be thought of as all of the params of an env WITHOUT the mdp.
-        Alone, env_params is not sufficent to recreate a copy of the Env instance, but it is
-        together with mdp_params (which is sufficient to build a copy of the Mdp instance).
-        """
-        return {
-            "start_state_fn": self.start_state_fn,
-            "horizon": self.horizon,
-            "info_level": self.info_level,
-            "num_mdp": self.num_mdp,
-        }
-
-    def copy(self):
-        # TODO: Add testing for checking that these util methods are up to date?
-        return OvercookedEnv(
-            mdp_generator_fn=self.mdp_generator_fn,
-            start_state_fn=self.start_state_fn,
-            horizon=self.horizon,
-            info_level=self.info_level,
-            num_mdp=self.num_mdp,
-        )
-
     def __repr__(self):
         """
         Standard way to view the state of an environment programatically
         is just to print the Env object
         """
         return self.mdp.state_string(self.state)
+
+    def __eq__(self, other):
+        if not isinstance(other, OvercookedEnv):
+            return False
+        if self.horizon != other.horizon:
+            return False
+        return self.mdp == other.mdp
 
     def step(self, joint_action, joint_agent_action_info=None, display_phi=False):
         """Performs a joint action, updating the environment state
@@ -186,18 +169,6 @@ class OvercookedEnv(object):
 
         timestep_sparse_reward = sum(mdp_infos["sparse_reward_by_agent"])
         return (next_state, timestep_sparse_reward, done, env_info)
-
-    def lossless_state_encoding_mdp(self, state):
-        """
-        Wrapper of the mdp's lossless_encoding
-        """
-        return self.mdp.lossless_state_encoding(state, self.horizon)
-
-    def featurize_state_mdp(self, state, num_pots=2):
-        """
-        Wrapper of the mdp's featurize_state
-        """
-        return self.mdp.featurize_state(state, self.mlam, num_pots=num_pots)
 
     def reset(self, regen_mdp=True, outside_info={}):
         """
@@ -229,18 +200,6 @@ class OvercookedEnv(object):
     def is_done(self):
         """Whether the episode is over."""
         return self.state.timestep >= self.horizon or self.mdp.is_terminal(self.state)
-
-    def potential(self, mlam, state=None, gamma=0.99):
-        """
-        Return the potential of the environment's current state, if no state is provided
-        Otherwise return the potential of `state`
-        args:
-            mlam (MediumLevelActionManager): the mlam of self.mdp
-            state (OvercookedState): the current state we are evaluating the potential on
-            gamma (float): discount rate
-        """
-        state = state if state else self.state
-        return self.mdp.potential_function(state, mp=self.mp, gamma=gamma)
 
     def _prepare_info_dict(self, joint_agent_action_info, mdp_infos):
         """
@@ -283,10 +242,6 @@ class OvercookedEnv(object):
                 if event_by_agent:
                     self.game_stats[event_type][idx].append(self.state.timestep)
 
-    ####################
-    # TRAJECTORY LOGIC #
-    ####################
-
     def execute_plan(self, start_state, joint_action_plan, display=False):
         """Executes action_plan (a list of joint actions) from a start
         state in the mdp and returns the resulting state."""
@@ -304,150 +259,3 @@ class OvercookedEnv(object):
         successor_state = self.state
         self.reset(False)
         return successor_state, done
-
-
-class Overcooked(gymnasium.Env):
-    """
-    Wrapper for the Env class above that is SOMEWHAT compatible with the standard gym API.
-    Why only somewhat? Because we need to flatten a multi-agent env to be a single-agent env (as gym requires).
-
-    NOTE: Observations returned are in a dictionary format with various information that is
-     necessary to be able to handle the multi-agent nature of the environment. There are probably
-     better ways to handle this, but we found this to work with minor modifications to OpenAI Baselines.
-
-    NOTE: The index of the main agent (as gym envs are 'single-agent') in the mdp is randomized at each reset
-     of the environment, and is kept track of by the self.agent_idx attribute. This means that it is necessary
-     to pass on this information in the output to know for which agent index featurizations should be made for
-     other agents.
-
-    For example, say one is training A0 paired with A1, and A1 takes a custom state featurization.
-    Then in the runner.py loop in OpenAI Baselines, we will get the lossless encodings of the state,
-    and the true Overcooked state. When we encode the true state to feed to A1, we also need to know
-    what agent index it has in the environment (as encodings will be index dependent).
-    """
-
-    env_name = "Overcooked-v0"
-
-    # gym checks for the action space and obs space while initializing the env and throws an error if none exists
-    # custom_init after __init__ no longer works
-    # might as well move all the initilization into the actual __init__
-    def __init__(self, base_env, featurize_fn, baselines_reproducible=False):
-        """
-        base_env: OvercookedEnv
-        featurize_fn(mdp, state): fn used to featurize states returned in the 'both_agent_obs' field
-
-        Example creating a gym env:
-
-        mdp = OvercookedGridworld.from_layout_name("asymmetric_advantages")
-        base_env = OvercookedEnv.from_mdp(mdp, horizon=500)
-        env = gymnasium.make("Overcooked-v0",base_env = base_env, featurize_fn =base_env.featurize_state_mdp)
-        """
-        if baselines_reproducible:
-            # NOTE:
-            # This will cause all agent indices to be chosen in sync across simulation
-            # envs (for each update, all envs will have index 0 or index 1).
-            # This is to prevent the randomness of choosing agent indexes
-            # from leaking when using subprocess-vec-env in baselines (which
-            # seeding does not reach) i.e. having different results for different
-            # runs with the same seed.
-            # The effect of this should be negligible, as all other randomness is
-            # controlled by the actual run seeds
-            np.random.seed(0)
-        self.base_env = base_env
-        self.featurize_fn = featurize_fn
-        self.observation_space = self._setup_observation_space()
-        self.action_space = gymnasium.spaces.Discrete(len(Action.ALL_ACTIONS))
-        self.reset()
-        self.visualizer = StateVisualizer()
-
-    def _setup_observation_space(self):
-        dummy_mdp = self.base_env.mdp
-        dummy_state = dummy_mdp.get_standard_start_state()
-        obs_shape = self.featurize_fn(dummy_state)[0].shape
-        high = np.ones(obs_shape, dtype=np.float32) * float("inf")
-        low = np.zeros(obs_shape, dtype=np.float32)
-        return gymnasium.spaces.Box(low, high, dtype=np.float32)
-
-    def step(self, action):
-        """
-        action:
-            (agent with index self.agent_idx action, other agent action)
-            is a tuple with the joint action of the primary and secondary agents in index format
-
-        returns:
-            observation: formatted to be standard input for self.agent_idx's policy
-        """
-        assert all(self.action_space.contains(a) for a in action), "%r (%s) invalid" % (
-            action,
-            type(action),
-        )
-        agent_action, other_agent_action = [Action.INDEX_TO_ACTION[a] for a in action]
-
-        if self.agent_idx == 0:
-            joint_action = (agent_action, other_agent_action)
-        else:
-            joint_action = (other_agent_action, agent_action)
-
-        next_state, reward, done, env_info = self.base_env.step(joint_action)
-        ob_p0, ob_p1 = self.featurize_fn(next_state)
-        if self.agent_idx == 0:
-            both_agents_ob = (ob_p0, ob_p1)
-        else:
-            both_agents_ob = (ob_p1, ob_p0)
-
-        env_info["policy_agent_idx"] = self.agent_idx
-
-        if "episode" in env_info.keys():
-            env_info["episode"]["policy_agent_idx"] = self.agent_idx
-
-        obs = {
-            "both_agent_obs": both_agents_ob,
-            "overcooked_state": next_state,
-            "other_agent_env_idx": 1 - self.agent_idx,
-        }
-        return obs, reward, done, env_info
-
-    def reset(self):
-        """
-        When training on individual maps, we want to randomize which agent is assigned to which
-        starting location, in order to make sure that the agents are trained to be able to
-        complete the task starting at either of the hardcoded positions.
-
-        NOTE: a nicer way to do this would be to just randomize starting positions, and not
-        have to deal with randomizing indices.
-        """
-        self.base_env.reset()
-        self.mdp = self.base_env.mdp
-        self.agent_idx = np.random.choice([0, 1])
-        ob_p0, ob_p1 = self.featurize_fn(self.base_env.state)
-
-        if self.agent_idx == 0:
-            both_agents_ob = (ob_p0, ob_p1)
-        else:
-            both_agents_ob = (ob_p1, ob_p0)
-        return {
-            "both_agent_obs": both_agents_ob,
-            "overcooked_state": self.base_env.state,
-            "other_agent_env_idx": 1 - self.agent_idx,
-        }
-
-    def render(self):
-        rewards_dict = {}  # dictionary of details you want rendered in the UI
-        for key, value in self.base_env.game_stats.items():
-            if key in [
-                "cumulative_shaped_rewards_by_agent",
-                "cumulative_sparse_rewards_by_agent",
-            ]:
-                rewards_dict[key] = value
-
-        image = self.visualizer.render_state(
-            state=self.base_env.state,
-            grid=self.base_env.mdp.terrain_mtx,
-            hud_data=StateVisualizer.default_hud_data(self.base_env.state, **rewards_dict),
-        )
-
-        buffer = pygame.surfarray.array3d(image)
-        image = copy.deepcopy(buffer)
-        image = np.flip(np.rot90(image, 3), 1)
-        image = cv2.resize(image, (2 * 528, 2 * 464))
-        return image

@@ -1,20 +1,27 @@
 import sys
-from dataclasses import dataclass
-from typing import Literal, Sequence, Optional
 from copy import deepcopy
+from dataclasses import dataclass
+from typing import Any, Literal, Optional, Sequence
 
 import cv2
 import numpy as np
 import pygame
-from marlenv.models import ContinuousSpace, DiscreteSpace, MARLEnv, Observation, State, Step, MultiDiscreteSpace
+from marlenv.models import (
+    ContinuousSpace,
+    DiscreteMARLEnv,
+    DiscreteSpace,
+    Observation,
+    State,
+    Step,
+)
 from marlenv.utils import Schedule
 
-from overcooked.mdp import OvercookedEnv, Action, OvercookedGridworld, OvercookedState
+from overcooked.mdp import Action, OvercookedEnv, OvercookedGridworld, OvercookedState
 from overcooked.visualization import StateVisualizer
 
 
 @dataclass
-class Overcooked(MARLEnv[MultiDiscreteSpace]):
+class Overcooked(DiscreteMARLEnv):
     horizon: int
     shaping_factor: Schedule
 
@@ -36,9 +43,10 @@ class Overcooked(MARLEnv[MultiDiscreteSpace]):
         shape = (int(layers - 1), int(width), int(height))
         super().__init__(
             n_agents=self._mdp.num_players,
-            action_space=DiscreteSpace(Action.NUM_ACTIONS, labels=[Action.ACTION_TO_CHAR[a] for a in Action.ALL_ACTIONS]).repeat(
-                self._mdp.num_players
-            ),
+            action_space=DiscreteSpace(
+                Action.NUM_ACTIONS,
+                labels=[Action.ACTION_TO_CHAR[a] for a in Action.ALL_ACTIONS],
+            ).repeat(self._mdp.num_players),
             observation_shape=shape,
             extras_shape=(2,),
             extras_meanings=["timestep", "urgent"],
@@ -47,8 +55,14 @@ class Overcooked(MARLEnv[MultiDiscreteSpace]):
             reward_space=ContinuousSpace.from_shape(1),
         )
         self.horizon = int(self._oenv.horizon)
-        if name_suffix is not None:
-            self.name = f"{self.name}-{name_suffix}"
+        self._name_suffix = name_suffix
+
+    @property
+    def name(self):
+        name = super().name
+        if self._name_suffix is not None:
+            return f"{name}-{self._name_suffix}"
+        return name
 
     @property
     def state(self) -> OvercookedState:
@@ -74,14 +88,20 @@ class Overcooked(MARLEnv[MultiDiscreteSpace]):
 
     def get_state(self):
         data, is_urgent = self._state_data()
-        return State(data[0], np.array([self.time_step / self.horizon, is_urgent], dtype=np.float32))
+        return State(
+            data[0],
+            np.array([self.time_step / self.horizon, is_urgent], dtype=np.float32),
+        )
 
     def get_observation(self) -> Observation:
         data, is_urgent = self._state_data()
         return Observation(
             data=data,
             available_actions=self.available_actions(),
-            extras=np.array([[self.time_step / self.horizon, is_urgent]] * self.n_agents, dtype=np.float32),
+            extras=np.array(
+                [[self.time_step / self.horizon, is_urgent]] * self.n_agents,
+                dtype=np.float32,
+            ),
         )
 
     def available_actions(self):
@@ -92,13 +112,15 @@ class Overcooked(MARLEnv[MultiDiscreteSpace]):
                 available_actions[agent_num, Action.ACTION_TO_INDEX[action]] = True
         return np.array(available_actions, dtype=np.bool)
 
-    def step(self, actions: Sequence[int] | np.ndarray) -> Step:
+    def step(self, action) -> Step:
         self.shaping_factor.update()
-        actions = [Action.ALL_ACTIONS[a] for a in actions]
-        _, reward, done, info = self._oenv.step(actions, display_phi=True)
+        np_actions = np.array(action)
+        action = [Action.ALL_ACTIONS[a] for a in np_actions]
+        _, reward, done, info = self._oenv.step(action, display_phi=True)
 
         reward += sum(info["shaped_r_by_agent"]) * self.shaping_factor
         return Step(
+            np_actions,
             obs=self.get_observation(),
             state=self.get_state(),
             reward=np.array([reward], dtype=np.float32),
@@ -107,7 +129,9 @@ class Overcooked(MARLEnv[MultiDiscreteSpace]):
             info=info,
         )
 
-    def reset(self):
+    def reset(self, *, seed: Optional[int] = None):
+        if seed is not None:
+            self.seed(seed)
         self._oenv.reset()
         return self.get_observation(), self.get_state()
 
@@ -116,20 +140,29 @@ class Overcooked(MARLEnv[MultiDiscreteSpace]):
         Note: a specific implementation is needed because `pygame.font.Font` objects are not deep-copiable by default.
         """
         mdp = deepcopy(self._mdp)
-        copy = Overcooked(OvercookedEnv.from_mdp(mdp, horizon=self.horizon), deepcopy(self.shaping_factor))
-        copy.name = self.name
+        copy = Overcooked(
+            OvercookedEnv.from_mdp(mdp, horizon=self.horizon),
+            deepcopy(self.shaping_factor),
+        )
         return copy
 
     def __getstate__(self):
-        return {"horizon": self.horizon, "mdp": self._mdp, "name": self.name, "schedule": self.shaping_factor}
+        return {
+            "horizon": self.horizon,
+            "mdp": self._mdp,
+            "name": self.name,
+            "schedule": self.shaping_factor,
+        }
 
-    def __setstate__(self, state: dict):
+    def __setstate__(self, state: dict[str, Any]):
         from overcooked.mdp import Recipe
 
         mdp = state["mdp"]
         Recipe.configure(mdp.recipe_config)
-        self.__init__(OvercookedEnv.from_mdp(state["mdp"], horizon=state["horizon"]), shaping_factor=state["schedule"])
-        self.name = state["name"]
+        self.__init__(
+            OvercookedEnv.from_mdp(state["mdp"], horizon=state["horizon"]),
+            shaping_factor=state["schedule"],
+        )
 
     def get_image(self):
         rewards_dict = {}  # dictionary of details you want rendered in the UI
@@ -150,7 +183,7 @@ class Overcooked(MARLEnv[MultiDiscreteSpace]):
         image = np.flip(np.rot90(image, 3), 1)
         # Depending on the platform, the image may need to be converted to RGB
         if sys.platform in ("linux", "linux2"):
-            image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+            image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR).astype(np.uint8)
         return image
 
     @staticmethod
@@ -207,11 +240,17 @@ class Overcooked(MARLEnv[MultiDiscreteSpace]):
         reward_shaping_factor: float | Schedule = 1.0,
     ):
         mdp = OvercookedGridworld.from_layout_name(layout)
-        return Overcooked(OvercookedEnv.from_mdp(mdp, horizon=horizon, info_level=0), reward_shaping_factor, layout)
+        return Overcooked(
+            OvercookedEnv.from_mdp(mdp, horizon=horizon, info_level=0),
+            reward_shaping_factor,
+            layout,
+        )
 
     @staticmethod
     def from_grid(
-        grid: Sequence[Sequence[Literal["S", "P", "X", "O", "D", "T", "1", "2", " "] | str]],
+        grid: Sequence[
+            Sequence[Literal["S", "P", "X", "O", "D", "T", "1", "2", " "] | str]
+        ],
         horizon: int = 400,
         shaping_factor: float | Schedule = 1.0,
         layout_name: Optional[str] = None,
@@ -235,6 +274,16 @@ class Overcooked(MARLEnv[MultiDiscreteSpace]):
         # such as white spaces, pipes ('|') and square brackets ('[' and ']') that are invalid Windows file paths.
         if layout_name is None:
             layout_name = "custom-layout"
-        mdp = OvercookedGridworld.from_grid(grid, base_layout_params={"layout_name": layout_name})
+        mdp = OvercookedGridworld.from_grid(
+            grid, base_layout_params={"layout_name": layout_name}
+        )
+        return Overcooked(
+            OvercookedEnv.from_mdp(mdp, horizon=horizon, info_level=0),
+            shaping_factor,
+            layout_name,
+        )
 
-        return Overcooked(OvercookedEnv.from_mdp(mdp, horizon=horizon, info_level=0), shaping_factor, layout_name)
+    def __eq__(self, value: object) -> bool:
+        if not isinstance(value, Overcooked):
+            return False
+        return self._oenv == value._oenv and self.shaping_factor == value.shaping_factor

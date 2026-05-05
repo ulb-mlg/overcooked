@@ -1,32 +1,32 @@
 [project]
 name = "overcooked"
-version = "0.1.0"
+version = "0.2.0"
 description = "Cooperative multi-agent environment based on Overcooked"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { file = "LICENSE" }
+license-files = ["LICENSE"]
 authors = [
-    { name = "Yannick Molinghen", email = "yannick.molinghen@ulb.be" },    # Author of this repo
-    { name = "Yannick Molinghen", email = "yannick.molinghen@gmail.com" }, # Author of this repo
-    { name = "Micah Carroll", email = "mdc@berkeley.edu" },                # Original author of the forked repo
+  { name = "Yannick Molinghen", email = "yannick.molinghen@ulb.be" },  # Author of this repo
+  { name = "Yannick Molinghen", email = "yannick.molinghen@gmail.com" },  # Author of this repo
+  { name = "Micah Carroll", email = "mdc@berkeley.edu" },  # Original author of the forked repo
 ]
-urls = { repo = "https://github.com/yamoling/overcooked", original_homepage = "https://github.com/HumanCompatibleAI/overcooked_ai" }
-keywords = ["Overcooked", "AI", "Reinforcement Learning"]
+keywords = ["AI", "Overcooked", "Reinforcement Learning"]
+urls = { original_homepage = "https://github.com/HumanCompatibleAI/overcooked_ai", repo = "https://github.com/yamoling/overcooked" }
 dependencies = [
-    "gymnasium>=1.0.0",
-    "multi-agent-rlenv>=3.5.5",
-    "numpy>=2.0.0",
-    "opencv-python>=4.11.0.86",
-    "pygame>=2.6.1",
-    "scipy>=1.10",
+  "gymnasium>=1.0.0",
+  "multi-agent-rlenv>=3.5.5",
+  "numpy>=2.0.0",
+  "opencv-python>=4.11.0.86",
+  "pygame>=2.6.1",
+  "scipy>=1.10",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8.4.1"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = "src"
+dev = [
+  "basedpyright>=1.39.3",
+  "orjson>=3.11.3",
+  "pytest>=9.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -34,3 +34,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/overcooked"]
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = ["tests"]
