@@ -29,7 +29,7 @@ class Overcooked(DiscreteMARLEnv):
         self,
         oenv: OvercookedEnv,
         shaping_factor: float | Schedule = 1.0,
-        name_suffix: Optional[str] = None,
+        name_suffix: str | None = None,
     ):
         if isinstance(shaping_factor, (int, float)):
             shaping_factor = Schedule.constant(shaping_factor)
@@ -51,7 +51,7 @@ class Overcooked(DiscreteMARLEnv):
             extras_shape=(2,),
             extras_meanings=["timestep", "urgent"],
             state_shape=shape,
-            state_extra_shape=(2,),
+            state_extras_shape=(2,),
             reward_space=ContinuousSpace.from_shape(1),
         )
         self.horizon = int(self._oenv.horizon)
