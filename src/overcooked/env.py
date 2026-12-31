@@ -114,7 +114,13 @@ class Overcooked(DiscreteMARLEnv):
                 available_actions[agent_num, Action.ACTION_TO_INDEX[action]] = True
         return np.array(available_actions, dtype=np.bool)
 
+    def _observation_and_state(self) -> tuple[Observation, State]:
+        """Player zero's view is the global state. Keep arrays independent. @ai-generated"""
+        obs = self.get_observation()
+        return obs, State(obs.data[0].copy(), obs.extras[0].copy())
+
     def step(self, action) -> Step:
+        """Resolve the joint action and encode the resulting position once. @ai-edited"""
         if self._delivered:
             raise RuntimeError("episode ended at the first valid delivery")
         if len(action) != self.n_agents:
@@ -139,10 +145,11 @@ class Overcooked(DiscreteMARLEnv):
             info["success"] = self._delivered
             done = done or self._delivered
         reward += sum(info["shaped_r_by_agent"]) * self.shaping_factor
+        obs, state = self._observation_and_state()
         return Step(
             np_actions,
-            obs=self.get_observation(),
-            state=self.get_state(),
+            obs=obs,
+            state=state,
             reward=np.array([reward], dtype=np.float32),
             done=done,
             truncated=False,
@@ -150,11 +157,12 @@ class Overcooked(DiscreteMARLEnv):
         )
 
     def reset(self, *, seed: Optional[int] = None):
+        """Start a new episode with a shared encoding pass. @ai-edited"""
         if seed is not None:
             self.seed(seed)
         self._delivered = False
         self._oenv.reset()
-        return self.get_observation(), self.get_state()
+        return self._observation_and_state()
 
     def __deepcopy__(self, _):
         """

@@ -75,3 +75,32 @@ The supported model has deterministic empty starts, a single recipe of one to th
 - Both functions default to the drop time. Set `timestamp="pickup"` to date the event when the recipient takes the object. Constructive credit is retrospective.
 
 `KitchenSampler` resamples starting positions on fixed geometry for `coop.generate`. The encoder supports variable team sizes. The existing two-player potential and two-player shaping heuristics are not generalized by the certifier. Recipe configuration is shared by the upstream MDP, so use separate processes for concurrent kitchens with different configurations.
+
+### Three-chef kitchen generation (0.4.0)
+
+`PartitionedKitchenSampler` proposes small kitchens with separate work areas for three cooks. It varies which stations have access to equipment, floor extent, chef IDs and orientation. Use `marlcoop` to decide which layouts to keep. A proposal may be unsolvable or require several profiles.
+
+```python
+from random import Random
+
+import marlcoop as coop
+from overcooked.cooperation import KitchenTask, PartitionedKitchenSampler
+
+sampler = PartitionedKitchenSampler()
+task = sampler(Random((41 << 32) + 4))
+solver = coop.Solver(task, horizon=15)
+assert coop.canonical(coop.asym()).holds(solver)
+plan = solver.solve()
+
+# Store the rows together with the recipe, assistance rule and horizon.
+copy = KitchenTask.from_grid(
+    task.rows, onions=task.onions, cook_time=task.cook_time, assistance=task.assistance
+)
+assert copy.analyse(plan).satisfies(coop.asym())
+```
+
+The sampler defaults to a 7 × 7 grid, one onion, two cooking ticks and `CounterHandover("drop")`. This allows a failed trajectory to exhibit assistance. A plain `KitchenTask` retains its existing default of delivery-linked constructive interdependence. Changing the assistance rule, chef order, recipe or horizon requires a new certificate.
+
+The five routing sketches concern an onion supply, a shared pot, two separate supplies, service at a supply station, and a relay between two counters. Their sampling weights are 2, 1, 1, 1 and 2, respectively. Within each sketch, equipment may move around its original working tile before the floor is extended. All chefs initially face north. Player order can affect whether a same-step transfer is possible. Keep variants of the same terrain in the same split when evaluating generalization. A profile comparison on these layouts describes the conditioned sampler, since specific requirements can select particular routing sketches.
+
+Version 0.4.0 also adds `KitchenTask.rows` for recovering the starting grid and reuses a single lossless encoding for the observation and global state at each MARLEnv step and reset. The returned arrays remain independent.

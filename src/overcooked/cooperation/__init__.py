@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from random import Random
 
 import marlcoop as coop
 
 from .. import Action, Overcooked, OvercookedEnv, OvercookedGridworld, Recipe
 from .assistance import ConstructiveInterdependence, CounterHandover
+from .generation import partitioned_grid
 
 __all__ = [
     "ConstructiveInterdependence",
     "CounterHandover",
     "KitchenSampler",
     "KitchenTask",
+    "PartitionedKitchenSampler",
 ]
 
 
@@ -87,6 +90,14 @@ class KitchenTask:
             },
         )
         return cls(mdp, assistance)
+
+    @property
+    def rows(self) -> tuple[str, ...]:
+        """Initial grid including player IDs, suitable for from_grid. @ai-generated"""
+        grid = [list(row) for row in self.mdp.terrain_mtx]
+        for player, (x, y) in enumerate(self.mdp.start_player_positions, 1):
+            grid[y][x] = str(player)
+        return tuple("".join(row) for row in grid)
 
     def environment(self, horizon: int):
         Recipe.configure(self.mdp.recipe_config)
@@ -191,6 +202,36 @@ class KitchenSampler:
             rows[i][j] = digit
         return KitchenTask.from_grid(
             ["".join(row) for row in rows],
+            onions=self.onions,
+            cook_time=self.cook_time,
+            assistance=self.assistance,
+        )
+
+
+@dataclass(frozen=True)
+class PartitionedKitchenSampler:
+    """Propose deterministic three-chef kitchens for marlcoop.generate.
+
+    Sample one of five routing sketches, then vary equipment, floor
+    cells, player IDs and orientation. Neither solvability nor a particular
+    profile follows from a sketch. Certify the resulting tasks at the horizon
+    used in the experiment. The default objective is one quick onion soup,
+    with counter handovers credited on drop even in unsuccessful episodes.
+
+    @ai-generated
+    """
+
+    side: int = 7
+    onions: int = 1
+    cook_time: int = 2
+    assistance: CounterHandover = field(default_factory=CounterHandover)
+
+    def __call__(self, rng: Random) -> KitchenTask:
+        """Sample a new initial grid using only the supplied RNG. @ai-generated"""
+        if self.side < 7:
+            raise ValueError("the kitchen must be at least 7 by 7")
+        return KitchenTask.from_grid(
+            partitioned_grid(rng, self.side),
             onions=self.onions,
             cook_time=self.cook_time,
             assistance=self.assistance,
