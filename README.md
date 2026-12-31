@@ -44,3 +44,34 @@ Note that PyPI releases are stable but infrequent. For the most up-to-date devel
 
 ## Further Issues and questions ❓
 If you have issues or questions, you can contact [Micah Carroll](https://micahcarroll.github.io) at mdc@berkeley.edu.
+
+## Cooperation certification
+
+Install with `pip install -U overcooked` or run `uv sync` from this checkout. Both install [marlcoop](https://pypi.org/project/marlcoop/) automatically. Existing Overcooked environments retain their normal time-limit objective. A `KitchenTask` instead ends at the first valid delivery and disables shaping in its MARLEnv.
+
+```python
+import marlcoop as coop
+from overcooked.cooperation import KitchenTask, ConstructiveInterdependence
+
+task = KitchenTask.from_grid(
+    ["XOXPX", "X1X2D", "XXXSX"],
+    onions=1, cook_time=2,
+    assistance=ConstructiveInterdependence(timestamp="drop"),
+)
+cert = coop.certify(task, coop.asym(), horizon=13)
+assert cert.requires
+assert task.analyse(cert.witness).satisfies(coop.asym())
+env = task.environment(horizon=13)
+env.reset()
+for joint in cert.witness:
+    result = env.step(joint)
+assert result.done and result.info["success"]
+```
+
+The supported model has deterministic empty starts, a single recipe of one to three onions, and a positive fixed cooking time. Defaults are three onions and 20 ticks. Mixed ingredients, preloaded states, multiple orders and variable recipe times are rejected. The encoding tracks orientation, collisions, player-ordered interactions, invalid soups, and the cooking timer. The first action is step 1.
+
+- `CounterHandover` credits a counter drop picked up by a different chef, including on an unsuccessful trace.
+- `ConstructiveInterdependence` follows ingredients, dishes and plated soups through a valid delivery. Passing an item back to an earlier holder invalidates its chain. Picking up one's own drop adds no transfer. Plating combines the productive ingredient and dish histories and starts a fresh holder history for the soup.
+- Both functions default to the drop time. Set `timestamp="pickup"` to date the event when the recipient takes the object. Constructive credit is retrospective.
+
+`KitchenSampler` resamples starting positions on fixed geometry for `coop.generate`. The encoder supports variable team sizes. The existing two-player potential and two-player shaping heuristics are not generalized by the certifier. Recipe configuration is shared by the upstream MDP, so use separate processes for concurrent kitchens with different configurations.

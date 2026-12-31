@@ -1,5 +1,6 @@
 import os
 import pickle
+import sys
 from copy import deepcopy
 from typing import Any, cast
 
@@ -68,7 +69,7 @@ env.reset()""")
     f.close()
     try:
         output = subprocess.run(
-            f"python {f.name} {env_file.name}", shell=True, capture_output=True
+            [sys.executable, f.name, env_file.name], capture_output=True
         )
         assert output.returncode == 0, output.stderr.decode("utf-8")
     finally:

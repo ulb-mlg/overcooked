@@ -1969,11 +1969,10 @@ class OvercookedGridworld:
 
     @property
     def lossless_state_encoding_shape(self):
-        return np.array(list(self.shape) + [26])
+        return np.array(list(self.shape) + [16 + 5 * self.num_players])
 
     def lossless_state_encoding(self, overcooked_state, horizon=400, debug=False):
         """Featurizes a OvercookedState object into a stack of boolean masks that are easily readable by a CNN"""
-        assert self.num_players == 2, "Functionality has to be added to support encondings for > 2 players"
         assert type(debug) is bool
         base_map_features = [
             "pot_loc",
@@ -2004,16 +2003,10 @@ class OvercookedGridworld:
 
         def process_for_player(primary_agent_idx):
             # Ensure that primary_agent_idx layers are ordered before other_agent_idx layers
-            other_agent_idx = 1 - primary_agent_idx
-            ordered_player_features = [
-                "player_{}_loc".format(primary_agent_idx),
-                "player_{}_loc".format(other_agent_idx),
-            ] + [
-                "player_{}_orientation_{}".format(i, Direction.DIRECTION_TO_INDEX[d])
-                for i, d in itertools.product(
-                    [primary_agent_idx, other_agent_idx],
-                    Direction.ALL_DIRECTIONS,
-                )
+            order = [primary_agent_idx] + [i for i in range(self.num_players) if i != primary_agent_idx]
+            ordered_player_features = [f"player_{i}_loc" for i in order] + [
+                f"player_{i}_orientation_{Direction.DIRECTION_TO_INDEX[d]}"
+                for i, d in itertools.product(order, Direction.ALL_DIRECTIONS)
             ]
 
             # LAYERS = ordered_player_features + base_map_features + variable_map_features

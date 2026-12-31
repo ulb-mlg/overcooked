@@ -17,7 +17,6 @@ from marlenv.models import (
 from marlenv.utils import Schedule
 
 from overcooked.mdp import Action, OvercookedEnv, OvercookedGridworld, OvercookedState
-from overcooked.visualization import StateVisualizer
 
 
 @dataclass
@@ -30,6 +29,7 @@ class Overcooked(DiscreteMARLEnv):
         oenv: OvercookedEnv,
         shaping_factor: float | Schedule = 1.0,
         name_suffix: str | None = None,
+        first_delivery: bool = False,
     ):
         if isinstance(shaping_factor, (int, float)):
             shaping_factor = Schedule.constant(shaping_factor)
@@ -37,7 +37,7 @@ class Overcooked(DiscreteMARLEnv):
         self._oenv = oenv
         assert isinstance(oenv.mdp, OvercookedGridworld)
         self._mdp = oenv.mdp
-        self._visualizer = StateVisualizer()
+        self._visualizer = None
         width, height, layers = tuple(self._mdp.lossless_state_encoding_shape)
         # -1 because we extract the "urgent" layer to the extras
         shape = (int(layers - 1), int(width), int(height))
@@ -56,6 +56,8 @@ class Overcooked(DiscreteMARLEnv):
         )
         self.horizon = int(self._oenv.horizon)
         self._name_suffix = name_suffix
+        self.first_delivery = first_delivery
+        self._delivered = False
 
     @property
     def name(self):
@@ -77,7 +79,7 @@ class Overcooked(DiscreteMARLEnv):
         return self.state.timestep
 
     def _state_data(self):
-        players_layers = self._mdp.lossless_state_encoding(self.state)
+        players_layers = self._mdp.lossless_state_encoding(self.state, horizon=self.horizon)
         state = np.array(players_layers, dtype=np.float32)
         # Use axes (agents, channels, height, width) instead of (agents, height, width, channels)
         state = np.transpose(state, (0, 3, 1, 2))
@@ -113,11 +115,29 @@ class Overcooked(DiscreteMARLEnv):
         return np.array(available_actions, dtype=np.bool)
 
     def step(self, action) -> Step:
+        if self._delivered:
+            raise RuntimeError("episode ended at the first valid delivery")
+        if len(action) != self.n_agents:
+            raise ValueError("expected one action per chef")
+        if self.first_delivery:
+            from overcooked.mdp import Recipe
+            Recipe.configure(self._mdp.recipe_config)
         self.shaping_factor.update()
         np_actions = np.array(action)
         action = [Action.ALL_ACTIONS[a] for a in np_actions]
-        _, reward, done, info = self._oenv.step(action, display_phi=True)
+        if self.first_delivery:
+            success = any(
+                a == Action.INTERACT and player.has_object() and player.get_object().name == "soup"
+                and player.get_object().recipe in self.state.all_orders
+                and self._mdp.get_terrain_type_at_pos(Action.move_in_direction(player.position, player.orientation)) == "S"
+                for player, a in zip(self.state.players, action)
+            )
+        _, reward, done, info = self._oenv.step(action, display_phi=self.n_agents == 2 and not self.first_delivery)
 
+        if self.first_delivery:
+            self._delivered = success
+            info["success"] = self._delivered
+            done = done or self._delivered
         reward += sum(info["shaped_r_by_agent"]) * self.shaping_factor
         return Step(
             np_actions,
@@ -132,6 +152,7 @@ class Overcooked(DiscreteMARLEnv):
     def reset(self, *, seed: Optional[int] = None):
         if seed is not None:
             self.seed(seed)
+        self._delivered = False
         self._oenv.reset()
         return self.get_observation(), self.get_state()
 
@@ -143,6 +164,7 @@ class Overcooked(DiscreteMARLEnv):
         copy = Overcooked(
             OvercookedEnv.from_mdp(mdp, horizon=self.horizon),
             deepcopy(self.shaping_factor),
+            first_delivery=self.first_delivery,
         )
         return copy
 
@@ -152,6 +174,7 @@ class Overcooked(DiscreteMARLEnv):
             "mdp": self._mdp,
             "name": self.name,
             "schedule": self.shaping_factor,
+            "first_delivery": self.first_delivery,
         }
 
     def __setstate__(self, state: dict[str, Any]):
@@ -162,9 +185,13 @@ class Overcooked(DiscreteMARLEnv):
         self.__init__(
             OvercookedEnv.from_mdp(state["mdp"], horizon=state["horizon"]),
             shaping_factor=state["schedule"],
+            first_delivery=state.get("first_delivery", False),
         )
 
     def get_image(self):
+        if self._visualizer is None:
+            from overcooked.visualization import StateVisualizer
+            self._visualizer = StateVisualizer()
         rewards_dict = {}  # dictionary of details you want rendered in the UI
         for key, value in self._oenv.game_stats.items():
             if key in [
@@ -286,4 +313,8 @@ class Overcooked(DiscreteMARLEnv):
     def __eq__(self, value: object) -> bool:
         if not isinstance(value, Overcooked):
             return False
-        return self._oenv == value._oenv and self.shaping_factor == value.shaping_factor
+        return (
+            self._oenv == value._oenv
+            and self.shaping_factor == value.shaping_factor
+            and self.first_delivery == value.first_delivery
+        )
